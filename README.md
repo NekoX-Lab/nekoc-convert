@@ -36,14 +36,18 @@ target/release/kconv verify 原作.bcm 转换后.bcmkn --frames 600 --seed 1
 
 | 环节 | 一致 | 不一致 | 失败 |
 |---|---|---|---|
-| Kitten 4 → Kitten N | 31 | 25 | 496（含不透明积木） |
-| 再转回 Kitten 4，与原作对比 | 48 | 7 | 1 |
+| Kitten 4 → Kitten N | 139 | 83 | 330（含 Kitten N 没有的积木） |
+| 再转回 Kitten 4，与原作对比 | 52 | 7 | 163（导出不支持的 Kitten N 积木） |
+
+抽查的转换结果（特效、调度样例）都通过了官方编辑器加载检查。
+
+已映射：NekoC 运行前改写能直接得到的 Kitten N 积木；场景切换效果；设置/增加特效（作用域 0–6）；获取角色属性和克隆体属性（坐标、宽高、造型序号、特效）。
 
 这些样例大多是专门测试某一个积木的，所以失败比例偏高，不代表普通作品的情况。
 
 ## 待办
 
-1. 补齐不透明积木到 Kitten N 的映射，按出现次数排：特效（`self_set_effect_2`、`self_clear_effects`、`self_change_effect_3`）、场景切换（`set_scene_transition`、`switch_to_screen`）、物理（`physics2_*`、`set_gravity`、`set_velocity`）、造型（`set_costume_by_id`）、镜像克隆（`mirror`、`start_as_a_mirror`、`get_clone_index_property`）。Kitten N 没有的积木改用等价的积木组合实现，实在没有的明确报错。
+1. 继续补 Kitten 4 → Kitten N 的映射，按出现次数排：显示隐藏其他角色（`kitten4_entity_visibility`）、旧版造型与属性（`kitten4_legacy_*`）、克隆（`kitten4_split`）、云变量、屏幕抖动、文本下标。Kitten N 没有物理积木，物理作品只能报错。
 2. 消除转换后的语义差异：计时器精度、同一帧内脚本的执行顺序、场景里的画笔积木、列表越界取值。
-3. Kitten N → Kitten 4：自制积木展开、局部变量改成全局变量、`for` 循环改写，Kitten 4 不支持的积木明确报错。
+3. Kitten N → Kitten 4：NekoC 的导出只认部分 Kitten N 积木（场景切换效果、克隆属性、对话框、图章等都会报错），需要补反向映射；另外还有自制积木展开、局部变量改成全局变量、`for` 循环改写，Kitten 4 不支持的积木明确报错。
 4. 把官方播放器实测接进校验流程。

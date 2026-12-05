@@ -28,12 +28,69 @@ pub fn opaque_blocks(project: &Value) -> BTreeMap<String, u64> {
     out
 }
 
+/// Kitten N 编辑器认识的积木类型（NekoC 的 KN 300 项清单加基础积木）。
+const KN_BLOCKS: &str = include_str!("kn-blocks.txt");
+
+/// NekoC 运行前把 Kitten 4 积木改写成的名字，有的只是 VM 别名，这里换成 Kitten N 编辑器里的类型名。
+const ALIASES: &[(&str, &str)] = &[("set_scene_transition", "set_screen_transition")];
+
+/// Kitten 4 → 内部表示 → NekoC 的 VM 改写（去掉来源元数据，把能映射的 Kitten 4 积木换成 Kitten N 积木），
+/// 再把 VM 别名换成编辑器类型名。
+fn lower_to_n(source: &Value) -> Result<Value> {
+    let canonical = nekoc::kitten4::to_neko(source)?;
+    let mut lowered = nekoc::kitten4::lower_for_vm(&canonical).into_value();
+    rename_types(&mut lowered, ALIASES);
+    crate::blocks::map_to_n(&mut lowered);
+    Ok(lowered)
+}
+
+fn rename_types(value: &mut Value, table: &[(&str, &str)]) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(|v| rename_types(v, table)),
+        Value::Object(map) => {
+            if map.contains_key("id")
+                && let Some(Value::String(kind)) = map.get_mut("type")
+                && let Some((_, to)) = table.iter().find(|(from, _)| from == kind)
+            {
+                *kind = (*to).to_owned();
+            }
+            map.values_mut().for_each(|v| rename_types(v, table));
+        }
+        _ => {}
+    }
+}
+
+/// 不在 Kitten N 清单里的积木类型和次数。
+pub fn non_kn_blocks(project: &Value) -> BTreeMap<String, u64> {
+    let known: std::collections::HashSet<&str> = KN_BLOCKS.lines().map(str::trim).collect();
+    let mut out = BTreeMap::new();
+    for section in ["scenes", "actors", "procedures"] {
+        let mut stack = vec![&project[section]];
+        while let Some(v) = stack.pop() {
+            match v {
+                Value::Array(items) => stack.extend(items),
+                Value::Object(map) => {
+                    if let Some(kind) = map.get("type").and_then(Value::as_str)
+                        && map.contains_key("id")
+                        && !known.contains(kind)
+                    {
+                        *out.entry(kind.to_owned()).or_default() += 1;
+                    }
+                    stack.extend(map.values());
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 pub fn kitten4_to_n(source: &Value) -> Result<(Value, Value)> {
     ensure!(nekoc::kitten4::is_kitten4(source), "输入不是 Kitten 4 作品（需要 work_type=KITTEN 和 theatre）");
-    let canonical = nekoc::kitten4::to_neko(source)?.into_value();
-    let opaque = opaque_blocks(&canonical);
-    if !opaque.is_empty() {
-        bail!("这些 Kitten 4 积木在 Kitten N 里没有对应积木，暂时转不过去：{}", serde_json::to_string(&opaque)?);
+    let canonical = lower_to_n(source)?;
+    let unknown = non_kn_blocks(&canonical);
+    if !unknown.is_empty() {
+        bail!("这些积木在 Kitten N 里没有对应积木，暂时转不过去：{}", serde_json::to_string(&unknown)?);
     }
     // 以官方 0.27.4 空作品为底，补齐编辑器需要而内部表示里没有的字段。
     let mut project = nekoc::json::clone_value(&nekoc::bcmkn_compiler::default_template());
@@ -59,9 +116,8 @@ pub fn n_to_kitten4(source: &Value) -> Result<(Value, Value)> {
 
 pub fn check(source: &Value) -> Result<Value> {
     if nekoc::kitten4::is_kitten4(source) {
-        let canonical = nekoc::kitten4::to_neko(source)?.into_value();
-        let opaque = opaque_blocks(&canonical);
-        Ok(json!({"format": "kitten4", "convertible": opaque.is_empty(), "unsupported": opaque}))
+        let unknown = non_kn_blocks(&lower_to_n(source)?);
+        Ok(json!({"format": "kitten4", "convertible": unknown.is_empty(), "unsupported": unknown}))
     } else {
         Ok(match nekoc::kitten4::from_neko(source) {
             Ok(_) => json!({"format": "kitten-n", "convertible": true}),

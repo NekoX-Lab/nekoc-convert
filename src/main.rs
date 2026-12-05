@@ -3,6 +3,7 @@
 //! 转换建立在 NekoC 的内部标准表示上：Kitten 4 导入后就是 Kitten N 形状的工程，
 //! 只是带着 `_nekocKitten4` 来源元数据，以及没有 Kitten N 对应积木的 `kitten4::` 不透明积木。
 //! `verify` 用 NekoC 运行时分别按各自格式的语义运行转换前后的作品，逐帧对比状态。
+mod blocks;
 mod convert;
 mod verify;
 
