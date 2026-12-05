@@ -1,0 +1,19 @@
+[package]
+name = "nekoc-convert"
+version = "0.1.0"
+edition = "2024"
+description = "Kitten 4 (.bcm) 与 Kitten N (.bcmkn) 作品互转，并用 NekoC 运行时校验行为"
+license = "MIT"
+
+[[bin]]
+name = "kconv"
+path = "src/main.rs"
+
+[dependencies]
+nekoc = { git = "https://github.com/NekoX-Lab/NekoC.git", rev = "c6454f697c70e4e15b0a7f8b97ef1f7f91c34961" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "unbounded_depth", "preserve_order"] }
+
+[profile.release]
+debug = false
