@@ -3,22 +3,31 @@
 //! 存盘的格式；没有等价写法的保持原样，由调用方报告为不支持。
 use serde_json::{Value, json};
 
-/// 对整棵工程做映射，返回改写的积木数。
-pub fn map_to_n(value: &mut Value) -> usize {
+/// 对整棵工程做映射，返回改写的积木数。积木按所属角色/场景逐个处理，部分映射要知道“自己”是谁。
+pub fn map_to_n(project: &mut Value) -> usize {
     let mut changed = 0;
-    let mut stack = vec![value];
-    while let Some(v) = stack.pop() {
-        match v {
-            Value::Array(items) => stack.extend(items.iter_mut()),
-            Value::Object(_) => {
-                if v.get("id").is_some() && map_block(v) {
-                    changed += 1;
-                }
-                if let Value::Object(map) = v {
-                    stack.extend(map.values_mut());
+    for section in ["actors/actorsDict", "scenes/scenesDict", "procedures/proceduresDict"] {
+        let Some(owners) = project.pointer_mut(&format!("/{section}")).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for (id, owner) in owners.iter_mut() {
+            // 自制积木不属于某个角色，里面的“自己”无法静态确定。
+            let me = (!section.starts_with("procedures")).then_some(id.as_str());
+            let mut stack = vec![owner];
+            while let Some(v) = stack.pop() {
+                match v {
+                    Value::Array(items) => stack.extend(items.iter_mut()),
+                    Value::Object(_) => {
+                        if v.get("id").is_some() && v.get("type").is_some() && map_block(v, me) {
+                            changed += 1;
+                        }
+                        if let Value::Object(map) = v {
+                            stack.extend(map.values_mut());
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
         }
     }
     changed
@@ -45,8 +54,46 @@ fn kn_effect_scope(scope: &str) -> bool {
     matches!(scope, "0" | "1" | "2" | "3" | "4" | "5" | "6")
 }
 
-fn map_block(block: &mut Value) -> bool {
+fn map_block(block: &mut Value, me: Option<&str>) -> bool {
     match kind(block) {
+        // K4 移到最上/最下/上一层/下一层 → KN set_top_bottom_layer（target_layer 空表示自己所在层）。
+        "self_change_layer" if matches!(field(block, "layer"), "top" | "peak" | "front" | "bottom" | "prev_layer" | "next_layer") => {
+            // 官方 KN 编辑器的“最上层”取值是 peak（top/front 加载后会变成 ?，已用编辑器检查验证）。
+            let layer = match field(block, "layer") {
+                "top" | "front" => "peak",
+                other => other,
+            }
+            .to_owned();
+            block["type"] = json!("set_top_bottom_layer");
+            block["fields"] = json!({"layer": layer, "target_layer": ""});
+            true
+        }
+        // K4 显示/隐藏某个角色：目标就是自己时 → KN self_appear / self_gradually_show_hide。
+        // 目标是别的角色时，KN 只能用“告诉”，会晚一帧生效，暂不映射。
+        "kitten4_entity_visibility" => {
+            let targets = block["visibility_targets"].as_array().cloned().unwrap_or_default();
+            let Some(me) = me else { return false };
+            if !matches!(field(block, "type"), "show" | "hide") {
+                return false;
+            }
+            if targets.len() != 1 || targets[0].as_str() != Some(me) {
+                return false;
+            }
+            let state = field(block, "type").to_owned();
+            if let Some(map) = block.as_object_mut() {
+                map.remove("visibility_targets");
+            }
+            match state.as_str() {
+                "show" | "hide" => {
+                    block["type"] = json!("self_appear");
+                    block["fields"] = json!({"value": if state == "show" { "appear" } else { "disappear" }});
+                    block["inputs"] = json!({});
+                }
+                // 渐显渐隐两边的时序不同（实测 K4 第 13 帧已隐藏、KN 仍可见），不映射。
+                _ => return false,
+            }
+            true
+        }
         // K4 设置特效：字段 scope、输入 val → KN self_set_effect：字段 scope、输入 value。
         "kitten4_set_effect" if kn_effect_scope(field(block, "scope")) => {
             block["type"] = json!("self_set_effect");

@@ -49,6 +49,9 @@ enum Command {
     },
     /// 列出作品里转不过去的积木（不写文件）
     Check { input: PathBuf },
+    /// 调试用：输出 Kitten 4 作品经过映射后、尚未检查的 Kitten N 工程
+    #[command(hide = true)]
+    Lowered { input: PathBuf },
 }
 
 fn load(path: &Path) -> Result<serde_json::Value> {
@@ -94,6 +97,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Check { input } => report(convert::check(&load(&input)?)?),
+        Command::Lowered { input } => println!("{}", serde_json::to_string(&convert::lower_to_n(&load(&input)?)?)?),
     }
     Ok(())
 }

@@ -4,30 +4,6 @@ use std::collections::BTreeMap;
 
 /// NekoC 内部表示里记录 Kitten 4 来源的字段。
 const METADATA: &str = "_nekocKitten4";
-/// 没有 Kitten N 对应积木的 Kitten 4 积木，以这个前缀原样保留在内部表示里。
-const OPAQUE: &str = "kitten4::";
-
-/// 统计不透明积木（转不到 Kitten N 的 Kitten 4 积木）的类型和次数。
-pub fn opaque_blocks(project: &Value) -> BTreeMap<String, u64> {
-    let mut out = BTreeMap::new();
-    let mut stack = vec![project];
-    while let Some(v) = stack.pop() {
-        match v {
-            Value::Array(items) => stack.extend(items),
-            Value::Object(map) => {
-                if let Some(kind) = map.get("type").and_then(Value::as_str).and_then(|t| t.strip_prefix(OPAQUE))
-                    && map.contains_key("id")
-                {
-                    *out.entry(kind.to_owned()).or_default() += 1;
-                }
-                stack.extend(map.values());
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// Kitten N 编辑器认识的积木类型（NekoC 的 KN 300 项清单加基础积木）。
 const KN_BLOCKS: &str = include_str!("kn-blocks.txt");
 
@@ -36,7 +12,7 @@ const ALIASES: &[(&str, &str)] = &[("set_scene_transition", "set_screen_transiti
 
 /// Kitten 4 → 内部表示 → NekoC 的 VM 改写（去掉来源元数据，把能映射的 Kitten 4 积木换成 Kitten N 积木），
 /// 再把 VM 别名换成编辑器类型名。
-fn lower_to_n(source: &Value) -> Result<Value> {
+pub fn lower_to_n(source: &Value) -> Result<Value> {
     let canonical = nekoc::kitten4::to_neko(source)?;
     let mut lowered = nekoc::kitten4::lower_for_vm(&canonical).into_value();
     rename_types(&mut lowered, ALIASES);
